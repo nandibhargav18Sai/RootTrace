@@ -1,0 +1,31 @@
+{
+  "version": "0",
+  "id": "EXAMPLE-EVENT-ID",
+  "detail-type": "CloudWatch Alarm State Change",
+  "source": "aws.cloudwatch",
+  "account": "YOUR_AWS_ACCOUNT_ID",
+  "time": "2026-01-01T00:00:00Z",
+  "region": "ap-southeast-2",
+  "resources": [
+    "YOUR_ALARM_ARN"
+  ],
+  "detail": {
+    "alarmName": "roottrace-app-health-alarm",
+    "state": {
+      "value": "ALARM"
+    },
+    "configuration": {
+      "metrics": [
+        {
+          "metricStat": {
+            "metric": {
+              "dimensions": {
+                "InstanceId": "YOUR_TARGET_INSTANCE_ID"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

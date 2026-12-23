@@ -1,0 +1,8 @@
+{
+  "source": ["aws.cloudwatch"],
+  "detail-type": ["CloudWatch Alarm State Change"],
+  "detail": {
+    "alarmName": ["roottrace-cpu-alarm", "roottrace-disk-alarm", "roottrace-memory-alarm", "roottrace-app-health-alarm"],
+    "state": { "value": ["ALARM"] }
+  }
+}

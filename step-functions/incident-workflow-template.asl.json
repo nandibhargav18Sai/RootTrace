@@ -1,0 +1,139 @@
+{
+  "Comment": "RootTrace incident workflow template. Replace placeholders before deployment.",
+  "StartAt": "CollectEvidence",
+  "States": {
+    "CollectEvidence": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${EvidenceCollectorArn}",
+        "Payload": {
+          "InstanceId.$": "$.InstanceId",
+          "IncidentId.$": "$.IncidentId",
+          "AlarmName.$": "$.AlarmName"
+        }
+      },
+      "ResultSelector": {
+        "evidence.$": "$.Payload.evidence"
+      },
+      "ResultPath": "$.collection",
+      "Next": "DiagnoseIncident",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "FinalizeFailure"
+        }
+      ]
+    },
+    "DiagnoseIncident": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${DiagnosisEngineArn}",
+        "Payload": {
+          "IncidentId.$": "$.IncidentId",
+          "evidence.$": "$.collection.evidence"
+        }
+      },
+      "ResultSelector": {
+        "diagnosis.$": "$.Payload"
+      },
+      "ResultPath": "$.analysis",
+      "Next": "RecoveryDecision",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "FinalizeFailure"
+        }
+      ]
+    },
+    "RecoveryDecision": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.analysis.diagnosis.incidentType",
+              "StringEquals": "ApplicationFailure"
+            },
+            {
+              "Variable": "$.analysis.diagnosis.confidence",
+              "StringEquals": "High"
+            },
+            {
+              "Variable": "$.collection.evidence.ssmEvidence.status",
+              "StringEquals": "Success"
+            }
+          ],
+          "Next": "RecoverApplication"
+        }
+      ],
+      "Default": "FinalizeNoRecovery"
+    },
+    "RecoverApplication": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${EvidenceCollectorArn}",
+        "Payload": {
+          "action": "RecoverApplication",
+          "instanceId.$": "$.InstanceId",
+          "IncidentId.$": "$.IncidentId",
+          "AlarmName.$": "$.AlarmName"
+        }
+      },
+      "ResultSelector": {
+        "recovery.$": "$.Payload"
+      },
+      "ResultPath": "$.recovery",
+      "End": true,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.error",
+          "Next": "FinalizeFailure"
+        }
+      ]
+    },
+    "FinalizeNoRecovery": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ReliabilityHandlerArn}",
+        "Payload": {
+          "action": "RecoveryNotRequired",
+          "IncidentId.$": "$.IncidentId",
+          "AlarmName.$": "$.AlarmName",
+          "InstanceId.$": "$.InstanceId",
+          "Cause.$": "$.analysis.diagnosis.probableCause",
+          "Reason.$": "$.analysis.diagnosis.recommendedAction"
+        }
+      },
+      "End": true
+    },
+    "FinalizeFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ReliabilityHandlerArn}",
+        "Payload": {
+          "action": "RecoveryFailed",
+          "IncidentId.$": "$.IncidentId",
+          "AlarmName.$": "$.AlarmName",
+          "InstanceId.$": "$.InstanceId",
+          "Cause": "Workflow task failed",
+          "Error.$": "$.error.Cause"
+        }
+      },
+      "End": true
+    }
+  }
+}

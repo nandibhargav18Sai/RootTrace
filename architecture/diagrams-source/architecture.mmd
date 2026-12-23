@@ -1,0 +1,19 @@
+flowchart LR
+  EC2[EC2: roottrace-app] --> CWM[CloudWatch metrics] --> AL[CloudWatch alarms] --> EB[EventBridge] --> C[Collector Lambda]
+  C --> DB[(DynamoDB)]
+  C -->|StartExecution| E
+  subgraph SFN[Step Functions incident workflow]
+    E[CollectEvidence: Evidence Collector] --> D[Diagnosis Engine] --> Q{ApplicationFailure, High, SSM Success?}
+    Q -->|yes| R[RecoverApplication: Evidence Collector]
+    Q -->|no| H[Reliability Handler]
+    E -.->|catch| H
+    D -.->|catch| H
+    R -.->|catch| H
+  end
+  E --> SSM[SSM Run Command] --> EC2
+  E --> CWM
+  R --> SSM
+  R --> DB
+  R --> SNS[SNS email]
+  H --> DB
+  H --> SNS

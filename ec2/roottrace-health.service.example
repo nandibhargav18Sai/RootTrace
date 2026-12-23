@@ -1,0 +1,7 @@
+# EXAMPLE (reconstructed; the original unit was not supplied)
+[Unit]
+Description=RootTrace health check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/roottrace-health-check.sh

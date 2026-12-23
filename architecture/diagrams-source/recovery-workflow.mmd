@@ -1,0 +1,10 @@
+flowchart TD
+  A[Diagnosis] --> B{ApplicationFailure, High, SSM Success?}
+  B -->|no, incl. CPU disk memory| N[RecoveryNotRequired]
+  B -->|yes| C{Instance allowed?}
+  C -->|no| F[RecoveryFailed]
+  C -->|yes| S[SSM: start service if inactive] --> V{is-active and /health OK?}
+  V -->|no| F
+  V -->|yes| U[(DynamoDB Resolved)] --> M[SNS email]
+  N --> R[(DynamoDB + SNS)]
+  F --> R

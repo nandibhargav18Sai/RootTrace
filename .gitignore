@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.aws/
+*.pem
+*.key
+*.log
+*.zip
+node_modules/
+build/
+.DS_Store
+Thumbs.db

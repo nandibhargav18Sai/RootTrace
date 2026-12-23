@@ -1,0 +1,4 @@
+flowchart TD
+  A[Abnormal condition] --> B[Alarm enters ALARM] --> C[EventBridge] --> D{ALARM, InstanceId, not duplicate?}
+  D -->|no| X[Stop]
+  D -->|yes| E[Store incident, start workflow] --> F[Collect metrics and SSM evidence] --> G[Diagnose] --> H{Recovery decision}

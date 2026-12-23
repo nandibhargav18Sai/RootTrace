@@ -1,0 +1,7 @@
+stateDiagram-v2
+  [*] --> HandleIncident
+  HandleIncident --> HandleIncident: listed Lambda service error, retry after 2s, 4s, 8s
+  HandleIncident --> Succeeded: success
+  HandleIncident --> Failed: retries exhausted or any other error
+  Succeeded --> [*]
+  Failed --> [*]

@@ -1,0 +1,6 @@
+{
+  "TableName": "RootTrace-Incidents",
+  "AttributeDefinitions": [{ "AttributeName": "IncidentId", "AttributeType": "S" }],
+  "KeySchema": [{ "AttributeName": "IncidentId", "KeyType": "HASH" }],
+  "BillingMode": "PAY_PER_REQUEST"
+}
