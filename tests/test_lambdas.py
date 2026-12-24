@@ -46,20 +46,33 @@ class Collector(unittest.TestCase):
         self.m.stepfunctions.start_execution.assert_called_once()
 
     def test_duplicate_skipped(self):
-        self.m.table.scan.return_value = {"Items": [{"IncidentId": "INC-old"}]}
+        self.m.table.scan.return_value = {"Items": [{"IncidentId": "INC-old", "Status": "Detected"}]}
         self.assertEqual(self.m.lambda_handler(alarm(), None)["incidentId"], "INC-old")
         self.m.stepfunctions.start_execution.assert_not_called()
 
-    def test_known_issue_retry_after_start_failure_is_dropped(self):
+    def test_retry_after_workflow_start_failure_creates_new_incident(self):
         rows = []
         self.m.table.put_item.side_effect = lambda Item: rows.append(Item)
-        self.m.table.scan.side_effect = lambda **kw: {"Items": rows[:1]}
-        self.m.stepfunctions.start_execution.side_effect = RuntimeError("throttled")
+        def scan(**kw):
+            return {"Items": [row for row in rows if row.get("Status") == "Detected"]}
+        self.m.table.scan.side_effect = scan
+        def update(**kw):
+            for row in rows:
+                if row["IncidentId"] == kw["Key"]["IncidentId"]:
+                    row["Status"] = kw["ExpressionAttributeValues"][":status"]
+        self.m.table.update_item.side_effect = update
+        self.m.stepfunctions.start_execution.side_effect = [RuntimeError("throttled"), {"executionArn": "x"}]
         with self.assertRaises(RuntimeError):
             self.m.lambda_handler(alarm(), None)
         retry = self.m.lambda_handler(alarm(), None)
-        self.assertEqual(retry["message"], "Duplicate incident skipped")
-        self.assertEqual(self.m.stepfunctions.start_execution.call_count, 1)
+        self.assertEqual(retry["message"], "RootTrace incident saved successfully")
+        self.assertEqual(self.m.stepfunctions.start_execution.call_count, 2)
+        self.assertEqual(len(rows), 2)
+
+    def test_resolved_incident_does_not_suppress_new_alarm(self):
+        self.m.table.scan.return_value = {"Items": []}
+        self.m.lambda_handler(alarm(), None)
+        self.m.stepfunctions.start_execution.assert_called_once()
 
 
 class Diagnosis(unittest.TestCase):
