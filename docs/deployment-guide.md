@@ -37,8 +37,9 @@ If a role was just created and the call fails, wait a few seconds and retry.
 ```bash
 base=arn:aws:lambda:$REGION:$ACCOUNT_ID:function:RootTrace
 export EvidenceCollectorArn=$base-Evidence-Collector DiagnosisEngineArn=$base-Diagnosis-Engine ReliabilityHandlerArn=$base-Reliability-Handler
+export ReliabilityStateMachineArn=arn:aws:states:$REGION:$ACCOUNT_ID:stateMachine:RootTrace-Reliability-Workflow
 for n in incident reliability; do
-  envsubst '$EvidenceCollectorArn $DiagnosisEngineArn $ReliabilityHandlerArn' \
+  envsubst '$EvidenceCollectorArn $DiagnosisEngineArn $ReliabilityHandlerArn $ReliabilityStateMachineArn' \
     < step-functions/$n-workflow-template.asl.json > build/$n.json; done
 ROLE=arn:aws:iam::$ACCOUNT_ID:role/RootTrace-StepFunctions-Role
 aws stepfunctions create-state-machine --name RootTrace-Incident-Workflow --definition file://build/incident.json --role-arn $ROLE
