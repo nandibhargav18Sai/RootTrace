@@ -1,43 +1,41 @@
-# Validation report (23 December 2026)
+# Validation report (24 December 2026)
 
-## Checks run
+## Scope and evidence
+
+This branch combines the existing GitHub project with selected documentation and workflow corrections from the Claude ZIP. The screen recording was used to compare the visible deployed workflow graph. The graph includes a separate reliability workflow start. The Claude ZIP does not contain replacement Lambda source files.
+
+## Changes made in this branch
+
+| Area | Change |
+|---|---|
+| Incident workflow | Replaced the older GitHub incident template with the selected Claude template structure: CollectEvidence, DiagnoseIncident, SafetyDecision, RecoverApplication and StartReliabilityWorkflow. |
+| Collector deduplication | Only recent `Detected` incidents now suppress a new event. A `WorkflowStartFailed` item no longer blocks retrying workflow startup. |
+| Regression tests | Updated collector tests for status-aware deduplication and added retry-after-start-failure coverage. |
+| Documentation | Updated README, architecture explanation and incident lifecycle to describe the asynchronous reliability workflow and its limitations. |
+
+## Validation status
 
 | Check | Result |
 |---|---|
-| Python compile, 4 functions | Pass |
-| Offline tests (mocked AWS) | 16 pass, including 2 that reproduce defects |
-| `asl-validator`, 2 state machines (placeholders filled) | Pass |
-| JSON parse and shell syntax of new config | Pass |
-| Payload paths, table key, env variable names | Consistent on review |
-| Default region | `ap-southeast-2` throughout |
-| Secret and identifier pattern scan of the original files | No matches |
-| Live AWS deployment, IAM policies, new commands | **Not tested** |
+| Review of ZIP contents and screen recording | Completed |
+| Review of incident workflow JSON syntax | Pending local validation |
+| Python compile and offline test suite on this branch | Not run |
+| Step Functions ASL validation with deployment placeholders | Not run |
+| Live AWS deployment and execution test | Not run |
+| IAM permissions and deployed state machine comparison | Not verified |
 
-## Findings
+## Important unresolved findings
 
-Lambda code and state machines were not changed. Proposed fixes need your decision and a live test.
+1. **Failed service state:** the Diagnosis Engine still treats `failed` differently from `inactive`. Automatically recovering a failed service requires an explicit safety decision and testing of `systemctl reset-failed`; this branch does not enable it.
+2. **Health-check timing:** the recovery check may run too soon after service start. A retrying health check should be implemented and tested against the actual service.
+3. **Asynchronous reliability execution:** the incident workflow starts the reliability state machine but does not wait for completion and has no catch around that start operation. Reliability execution failures need monitoring or a revised workflow design.
+4. **Concurrent duplicate events:** status-aware scan filtering does not make scan-then-put atomic. A deterministic key and conditional write are still needed.
+5. **Outcome/status semantics:** workflow failures can still be reported as `RecoveryFailed`; status and timestamp fields need a separate design review.
+6. **Workflow configuration:** the selected incident template is reconstructed from the visible deployed graph and repository code. It is not an AWS export and has not been deployed or tested live.
+7. **IAM policy:** the Claude ZIP's Step Functions policy was not copied because its exact role usage and permissions have not been verified against the deployed state machines.
 
-| # | Severity | Problem and impact | Proposed correction |
-|---|---|---|---|
-| 1 | High | If `StartExecution` fails, the retry is treated as a duplicate. The incident is never processed and nobody is emailed. (Reproduced.) | Exclude `WorkflowStartFailed` from the duplicate search |
-| 2 | High | Duplicate search ignores status. A second real failure within 10 minutes is dropped, and the alarm may not fire again while it stays in `ALARM`. | Only treat `Detected` items as duplicates |
-| 3 | High | A `failed` service is not `inactive`, so a crashed service gets `Medium` and no restart. (Reproduced.) | Also accept `failed`, after deciding that is safe; the start may need `systemctl reset-failed` |
-| 4 | Medium | Health check runs 2 s after start; a slow app is reported `RecoveryFailed`. | `curl --retry 5 --retry-delay 2 --retry-connrefused` |
-| 5 | Medium | Finalize states in the incident workflow have no retry or catch, so an outcome can be lost. | Add the reliability workflow's `Retry` block to them |
-| 6 | Medium | Scan-then-put is not atomic; simultaneous events can create two incidents. | Conditional write on a deterministic key |
-| 7 | Medium | Original health script used IMDSv1, which default Amazon Linux 2023 refuses. | **Fixed** in the example script |
-| 8 | Low | CPU rule uses `> 80`, disk and memory `>= 80`; thresholds are hard-coded. | Make configurable and align with alarms |
-| 9 | Low | Workflow errors are all labelled `RecoveryFailed`; `ResolvedAt` is set on unresolved items. | Add `WorkflowFailed`; rename to `FinalizedAt` |
-| 10 | Low | Disk dimensions are hard-coded. | Environment variables |
-| 11 | Low | Result nests as `$.recovery.recovery`. Harmless. | Change the `ResultSelector` key |
+## Not supplied or verified
 
-Fix for finding 1, in `find_recent_incident`:
+FastAPI source, CloudWatch Agent configuration, timer unit, live alarm settings, EventBridge rule configuration, deployed IAM policies, deployed V2 state machine definition, execution logs and complete AWS exports.
 
-```python
-& Attr("Status").ne("WorkflowStartFailed")
-```
-
-For finding 2, use `& Attr("Status").eq("Detected")` instead. Consider items stuck in `Detected` as well.
-
-## Not supplied
-FastAPI source, CloudWatch Agent config, timer unit, alarm settings, EventBridge rule, deployed IAM policies, any "V2" state machine, logs and screenshots.
+Do not deploy this branch to the live environment until the pending validation is complete.
