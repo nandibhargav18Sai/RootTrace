@@ -37,7 +37,7 @@ Python (boto3) Lambda functions, Amazon States Language, FastAPI, systemd.
 
 ![Architecture](architecture/roottrace-architecture.png)
 
-EC2 and the CloudWatch Agent publish metrics. An alarm change goes through EventBridge to the **Collector**, which deduplicates, stores the incident and starts **Step Functions**. The workflow calls the **Evidence Collector**, then the **Diagnosis Engine**, then either the Evidence Collector again (recovery) or the **Reliability Handler**. Details: [architecture explanation](docs/architecture-explanation.md).
+EC2 and the CloudWatch Agent publish metrics. An alarm change goes through EventBridge to the **Collector**, which deduplicates, stores the incident and starts **Step Functions**. The workflow calls the **Evidence Collector**, then the **Diagnosis Engine**, then either the Evidence Collector again (recovery) or starts the separate reliability state machine, which invokes the **Reliability Handler**. Details: [architecture explanation](docs/architecture-explanation.md).
 
 ## Incident lifecycle
 
@@ -62,7 +62,7 @@ A service in the `failed` state is **not** restarted (see limitations).
 
 ![Reliability workflow](architecture/reliability-workflow.png)
 
-This is a second, standalone state machine that retries the Reliability Handler on transient Lambda errors. The incident workflow does **not** call it, and its own finalize steps have no retry.
+The incident workflow starts this separate state machine for no-recovery and failure outcomes. It retries the Reliability Handler on transient Lambda errors. The incident workflow does not wait for the reliability execution to finish; check its execution history if an incident record or email is missing. The template follows the state names and transitions visible in the deployed graph, but its state settings are reconstructed and have not been deployed or live-tested.
 
 ## Observability
 
@@ -115,14 +115,14 @@ Separate least-privilege role templates are in [`iam/`](iam/README.md). `ssm:Sen
 
 - One target instance, one recoverable service.
 - A `failed` (crashed) or hung service is diagnosed but not restarted.
-- A recent incident suppresses new ones for the same alarm for 10 minutes, even if it was resolved or never started.
+- The Collector now treats only `Detected` incidents within the 10-minute window as duplicates. A conditional write is still needed to prevent simultaneous events from creating duplicate records.
 - Evidence is not persisted to DynamoDB.
 - Any finalization failure is labelled `RecoveryFailed`, even if no recovery was attempted.
 - Original FastAPI code, agent config, timer and alarm settings are not in the repository; examples stand in for them.
 
 ## Future improvements
 
-Idempotent deduplication with conditional writes, recovery for the `failed` state, retries and a catch on finalize states, stored evidence, a `WorkflowFailed` status, infrastructure as code and CI.
+Recovery for the `failed` state (pending a safety decision), conditional writes for race-safe deduplication, stronger reliability-workflow failure handling, stored evidence, a `WorkflowFailed` status, infrastructure as code and CI.
 
 ## Cleanup
 
