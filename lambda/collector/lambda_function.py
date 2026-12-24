@@ -25,6 +25,7 @@ def find_recent_incident(alarm_name, instance_id):
             Attr("AlarmName").eq(alarm_name)
             & Attr("InstanceId").eq(instance_id)
             & Attr("Timestamp").gte(cutoff_time)
+            & Attr("Status").eq("Detected")
         ),
         "ProjectionExpression": "IncidentId, #status, #timestamp",
         "ExpressionAttributeNames": {
