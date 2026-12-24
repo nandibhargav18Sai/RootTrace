@@ -1,5 +1,5 @@
 {
-  "Comment": "RootTrace incident workflow template. Replace placeholders before deployment.",
+  "Comment": "RootTrace incident workflow. State names and transitions follow the deployed graph; state settings are reconstructed, not exported. Replace placeholders before deployment.",
   "StartAt": "CollectEvidence",
   "States": {
     "CollectEvidence": {
@@ -13,68 +13,34 @@
           "AlarmName.$": "$.AlarmName"
         }
       },
-      "ResultSelector": {
-        "evidence.$": "$.Payload.evidence"
-      },
+      "ResultSelector": { "evidence.$": "$.Payload.evidence" },
       "ResultPath": "$.collection",
       "Next": "DiagnoseIncident",
-      "Catch": [
-        {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
-          "ResultPath": "$.error",
-          "Next": "FinalizeFailure"
-        }
-      ]
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "EvidenceCollectionFailed" }]
     },
     "DiagnoseIncident": {
       "Type": "Task",
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
         "FunctionName": "${DiagnosisEngineArn}",
-        "Payload": {
-          "IncidentId.$": "$.IncidentId",
-          "evidence.$": "$.collection.evidence"
-        }
+        "Payload": { "IncidentId.$": "$.IncidentId", "evidence.$": "$.collection.evidence" }
       },
-      "ResultSelector": {
-        "diagnosis.$": "$.Payload"
-      },
+      "ResultSelector": { "diagnosis.$": "$.Payload" },
       "ResultPath": "$.analysis",
-      "Next": "RecoveryDecision",
-      "Catch": [
-        {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
-          "ResultPath": "$.error",
-          "Next": "FinalizeFailure"
-        }
-      ]
+      "Next": "SafetyDecision",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "DiagnosisFailed" }]
     },
-    "RecoveryDecision": {
+    "SafetyDecision": {
       "Type": "Choice",
-      "Choices": [
-        {
-          "And": [
-            {
-              "Variable": "$.analysis.diagnosis.incidentType",
-              "StringEquals": "ApplicationFailure"
-            },
-            {
-              "Variable": "$.analysis.diagnosis.confidence",
-              "StringEquals": "High"
-            },
-            {
-              "Variable": "$.collection.evidence.ssmEvidence.status",
-              "StringEquals": "Success"
-            }
-          ],
-          "Next": "RecoverApplication"
-        }
-      ],
-      "Default": "FinalizeNoRecovery"
+      "Choices": [{
+        "And": [
+          { "Variable": "$.analysis.diagnosis.incidentType", "StringEquals": "ApplicationFailure" },
+          { "Variable": "$.analysis.diagnosis.confidence", "StringEquals": "High" },
+          { "Variable": "$.collection.evidence.ssmEvidence.status", "StringEquals": "Success" }
+        ],
+        "Next": "RecoverApplication"
+      }],
+      "Default": "RecoveryNotRequired"
     },
     "RecoverApplication": {
       "Type": "Task",
@@ -88,50 +54,65 @@
           "AlarmName.$": "$.AlarmName"
         }
       },
-      "ResultSelector": {
-        "recovery.$": "$.Payload"
-      },
+      "ResultSelector": { "recovery.$": "$.Payload" },
       "ResultPath": "$.recovery",
       "End": true,
-      "Catch": [
-        {
-          "ErrorEquals": [
-            "States.ALL"
-          ],
-          "ResultPath": "$.error",
-          "Next": "FinalizeFailure"
-        }
-      ]
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "RecoveryFailed" }]
     },
-    "FinalizeNoRecovery": {
-      "Type": "Task",
-      "Resource": "arn:aws:states:::lambda:invoke",
+    "RecoveryFailed": {
+      "Type": "Pass",
       "Parameters": {
-        "FunctionName": "${ReliabilityHandlerArn}",
-        "Payload": {
-          "action": "RecoveryNotRequired",
-          "IncidentId.$": "$.IncidentId",
-          "AlarmName.$": "$.AlarmName",
-          "InstanceId.$": "$.InstanceId",
-          "Cause.$": "$.analysis.diagnosis.probableCause",
-          "Reason.$": "$.analysis.diagnosis.recommendedAction"
-        }
+        "action": "RecoveryFailed",
+        "Cause": "Application recovery task failed",
+        "Error.$": "$.error.Cause",
+        "IncidentId.$": "$.IncidentId",
+        "AlarmName.$": "$.AlarmName",
+        "InstanceId.$": "$.InstanceId"
       },
-      "End": true
+      "Next": "StartReliabilityWorkflow"
     },
-    "FinalizeFailure": {
-      "Type": "Task",
-      "Resource": "arn:aws:states:::lambda:invoke",
+    "RecoveryNotRequired": {
+      "Type": "Pass",
       "Parameters": {
-        "FunctionName": "${ReliabilityHandlerArn}",
-        "Payload": {
-          "action": "RecoveryFailed",
-          "IncidentId.$": "$.IncidentId",
-          "AlarmName.$": "$.AlarmName",
-          "InstanceId.$": "$.InstanceId",
-          "Cause": "Workflow task failed",
-          "Error.$": "$.error.Cause"
-        }
+        "action": "RecoveryNotRequired",
+        "Cause.$": "$.analysis.diagnosis.probableCause",
+        "Reason.$": "$.analysis.diagnosis.recommendedAction",
+        "IncidentId.$": "$.IncidentId",
+        "AlarmName.$": "$.AlarmName",
+        "InstanceId.$": "$.InstanceId"
+      },
+      "Next": "StartReliabilityWorkflow"
+    },
+    "DiagnosisFailed": {
+      "Type": "Pass",
+      "Parameters": {
+        "action": "RecoveryFailed",
+        "Cause": "Diagnosis task failed",
+        "Error.$": "$.error.Cause",
+        "IncidentId.$": "$.IncidentId",
+        "AlarmName.$": "$.AlarmName",
+        "InstanceId.$": "$.InstanceId"
+      },
+      "Next": "StartReliabilityWorkflow"
+    },
+    "EvidenceCollectionFailed": {
+      "Type": "Pass",
+      "Parameters": {
+        "action": "RecoveryFailed",
+        "Cause": "Evidence collection task failed",
+        "Error.$": "$.error.Cause",
+        "IncidentId.$": "$.IncidentId",
+        "AlarmName.$": "$.AlarmName",
+        "InstanceId.$": "$.InstanceId"
+      },
+      "Next": "StartReliabilityWorkflow"
+    },
+    "StartReliabilityWorkflow": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::states:startExecution",
+      "Parameters": {
+        "StateMachineArn": "${ReliabilityStateMachineArn}",
+        "Input.$": "$"
       },
       "End": true
     }
